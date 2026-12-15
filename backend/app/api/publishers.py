@@ -8,6 +8,7 @@ from app.api.news_dependencies import ArticleCache, FeedCache
 from app.repositories import publishers as publisher_repository
 from app.schemas.publisher import (
     PublisherCreate,
+    PublisherListResponse,
     PublisherResponse,
     PublisherUpdate,
 )
@@ -33,6 +34,26 @@ async def list_publishers(
         active_only=True,
     )
     return publishers
+
+
+@router.get("/manage", response_model=PublisherListResponse)
+async def list_managed_publishers(
+    db: DatabaseSession,
+    _: EditorOrAdmin,
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    offset: Annotated[int, Query(ge=0)] = 0,
+):
+    publishers, total = await publisher_repository.list_publishers(
+        db,
+        limit=limit,
+        offset=offset,
+    )
+    return PublisherListResponse(
+        items=publishers,
+        total=total,
+        limit=limit,
+        offset=offset,
+    )
 
 
 @router.post(

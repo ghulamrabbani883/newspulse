@@ -5,9 +5,10 @@ interface IconProps {
   name: IconName
   size?: number
   className?: string
+  filled?: boolean
 }
 
-export function Icon({ name, size = 20, className }: IconProps) {
+export function Icon({ name, size = 20, className, filled = false }: IconProps) {
   const paths: Record<IconName, React.ReactNode> = {
     grid: (
       <>
@@ -42,6 +43,18 @@ export function Icon({ name, size = 20, className }: IconProps) {
       <>
         <circle cx="12" cy="12" r="3" />
         <path d="m19.4 15 .1.1 1.4 1.1-1.4 2.4-1.7-.6a8 8 0 0 1-1.7 1l-.3 1.8h-2.8l-.3-1.8a8 8 0 0 1-1.7-1l-1.7.6-1.4-2.4L7.3 15a8 8 0 0 1 0-2l-1.4-1.1 1.4-2.4 1.7.6a8 8 0 0 1 1.7-1L11 7.3h2.8l.3 1.8a8 8 0 0 1 1.7 1l1.7-.6 1.4 2.4-1.4 1.1a8 8 0 0 1-.1 2Z" />
+      </>
+    ),
+    newspaper: (
+      <>
+        <path d="M4 4h13v16H4z" />
+        <path d="M17 8h3v12h-3M7 8h7M7 12h7M7 16h4" />
+      </>
+    ),
+    users: (
+      <>
+        <circle cx="9" cy="8" r="3" />
+        <path d="M3 20v-1a6 6 0 0 1 12 0v1H3Zm12-9a3 3 0 1 0 0-6m2 8a5 5 0 0 1 4 5v1h-2" />
       </>
     ),
     help: (
@@ -92,7 +105,7 @@ export function Icon({ name, size = 20, className }: IconProps) {
       width={size}
       height={size}
       viewBox="0 0 24 24"
-      fill="none"
+      fill={filled ? 'currentColor' : 'none'}
       stroke="currentColor"
       strokeWidth="1.7"
       strokeLinecap="round"

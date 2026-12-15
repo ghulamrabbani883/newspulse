@@ -19,6 +19,7 @@ from app.kafka.topics import ARTICLE_EVENTS_TOPIC
 from app.models.article import Article, ArticleStatus
 from app.models.article_chunk import ArticleChunk
 from app.services.email import send_email_message
+from app.services.article_index_jobs import update_article_index_job
 from app.services.notifications import notify_users_about_article
 from app.worker.celery_app import celery_app
 from app.worker.outbox import (
@@ -278,6 +279,31 @@ async def _index_article(article_id: str) -> int:
         await engine.dispose()
 
 
+async def _update_article_index_job(
+    task_id: str,
+    status: str,
+) -> None:
+    engine = create_async_engine(
+        settings.database_url,
+        poolclass=NullPool,
+        pool_pre_ping=True,
+    )
+    session_factory = async_sessionmaker(
+        bind=engine,
+        expire_on_commit=False,
+    )
+
+    try:
+        async with session_factory() as db:
+            await update_article_index_job(
+                db,
+                task_id=task_id,
+                status=status,
+            )
+    finally:
+        await engine.dispose()
+
+
 @celery_app.task(
     bind=True,
     name="app.worker.tasks.index_article",
@@ -295,17 +321,39 @@ async def _index_article(article_id: str) -> int:
 def index_article(self, article_id: str) -> None:
     """Generate and persist embeddings for a published article."""
 
+    task_id = self.request.id
+    if not task_id:
+        raise RuntimeError("Article indexing task has no Celery task ID.")
+
     logger.info(
         "Starting article indexing. task_id=%s article_id=%s attempt=%s",
-        self.request.id,
+        task_id,
         article_id,
         self.request.retries + 1,
     )
 
-    chunk_count = asyncio.run(_index_article(article_id))
+    asyncio.run(_update_article_index_job(task_id, "running"))
+
+    try:
+        chunk_count = asyncio.run(_index_article(article_id))
+    except Exception as exc:
+        retryable = isinstance(exc, (OperationalError, InterfaceError, OSError))
+        retry_will_be_attempted = (
+            retryable and self.request.retries < self.max_retries
+        )
+        asyncio.run(
+            _update_article_index_job(
+                task_id,
+                "queued" if retry_will_be_attempted else "failed",
+            )
+        )
+        raise
+
+    asyncio.run(_update_article_index_job(task_id, "succeeded"))
 
     logger.info(
-        "Article indexing task completed. article_id=%s chunks=%s",
+        "Article indexing task completed. task_id=%s article_id=%s chunks=%s",
+        task_id,
         article_id,
         chunk_count,
     )

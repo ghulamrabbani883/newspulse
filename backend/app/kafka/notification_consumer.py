@@ -1,8 +1,14 @@
 import asyncio
 import logging
+from uuid import UUID
 
 from app.core.config import settings
+from app.core.database import AsyncSessionLocal
 from app.kafka.consumer import run_consumer
+from app.services.article_index_jobs import (
+    queue_article_index_job,
+    update_article_index_job,
+)
 from app.worker.tasks import (
     index_article,
     notify_article_followers,
@@ -10,6 +16,38 @@ from app.worker.tasks import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+async def record_article_index_job(task_id: str, article_id: str) -> None:
+    async with AsyncSessionLocal() as db:
+        await queue_article_index_job(
+            db,
+            task_id=task_id,
+            article_id=UUID(article_id),
+        )
+
+
+async def mark_article_index_job_failed(task_id: str) -> None:
+    async with AsyncSessionLocal() as db:
+        await update_article_index_job(
+            db,
+            task_id=task_id,
+            status="failed",
+        )
+
+
+async def queue_article_indexing(article_id: str, event_id: str) -> None:
+    task_id = f"kafka-index-{event_id}"
+    await record_article_index_job(task_id, article_id)
+    try:
+        index_article.apply_async(
+            args=[article_id],
+            task_id=task_id,
+        )
+    except Exception:
+        await mark_article_index_job_failed(task_id)
+        raise
+
 
 SUPPORTED_EVENTS = {
     "article.published",
@@ -49,10 +87,7 @@ async def handle_article_event(event: dict) -> None:
             task_id=f"kafka-notification-{event_id}",
         )
 
-        index_article.apply_async(
-            args=[article_id],
-            task_id=f"kafka-index-{event_id}",
-        )
+        await queue_article_indexing(article_id, event_id)
 
         logger.info(
             "Article publication tasks queued. event_id=%s article_id=%s",
@@ -61,10 +96,7 @@ async def handle_article_event(event: dict) -> None:
         )
 
     elif event_type == "article.updated":
-        index_article.apply_async(
-            args=[article_id],
-            task_id=f"kafka-index-{event_id}",
-        )
+        await queue_article_indexing(article_id, event_id)
 
         logger.info(
             "Article reindexing task queued. event_id=%s article_id=%s",

@@ -128,3 +128,10 @@ class PublisherResponse(BaseModel):
     is_active: bool
     created_at: datetime
     updated_at: datetime
+
+
+class PublisherListResponse(BaseModel):
+    items: list[PublisherResponse]
+    total: int
+    limit: int
+    offset: int

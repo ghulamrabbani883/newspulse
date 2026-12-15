@@ -4,17 +4,17 @@ from uuid import uuid4
 
 import pytest
 import pytest_asyncio
-from httpx import ASGITransport, AsyncClient
-from sqlalchemy import select
-
 from app.core.database import AsyncSessionLocal
 from app.core.feed_cursor import decode_feed_cursor
 from app.core.security import create_access_token
 from app.main import app
+from app.models.article import ArticleStatus
 from app.models.topic import Topic
 from app.models.user import User, UserRole
 from app.repositories.articles import get_personalized_feed
 from app.services.feed import build_feed_cache_key
+from httpx import ASGITransport, AsyncClient
+from sqlalchemy import select
 
 BASE_URL = "http://test"
 
@@ -220,6 +220,61 @@ async def test_member_cannot_manage_news_resources(
 
 
 @pytest.mark.asyncio
+async def test_article_management_list_requires_editor_or_admin_and_filters_status(
+    client,
+    role_headers,
+):
+    admin = role_headers[UserRole.ADMIN]
+    member = role_headers[UserRole.MEMBER]
+    editor = role_headers[UserRole.EDITOR]
+    publisher = await create_publisher(client, admin)
+    assert publisher.status_code == 201
+
+    draft = await create_article(client, admin, publisher.json()["id"])
+    assert draft.status_code == 201
+    published = await publish_test_article(
+        client,
+        admin,
+        publisher.json()["id"],
+    )
+
+    member_response = await client.get(
+        "/articles/manage",
+        headers=member,
+    )
+    assert member_response.status_code == 403
+
+    admin_response = await client.get(
+        "/articles/manage?limit=100",
+        headers=admin,
+    )
+    editor_response = await client.get(
+        "/articles/manage?limit=100",
+        headers=editor,
+    )
+    assert admin_response.status_code == 200
+    assert editor_response.status_code == 200
+
+    admin_articles = {
+        article["id"]: article["status"]
+        for article in admin_response.json()["items"]
+    }
+    assert admin_articles[draft.json()["id"]] == ArticleStatus.DRAFT.value
+    assert admin_articles[published["id"]] == ArticleStatus.PUBLISHED.value
+
+    draft_response = await client.get(
+        "/articles/manage?status=draft&limit=100",
+        headers=admin,
+    )
+    assert draft_response.status_code == 200
+    draft_ids = {
+        article["id"] for article in draft_response.json()["items"]
+    }
+    assert draft.json()["id"] in draft_ids
+    assert published["id"] not in draft_ids
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     "role",
     [UserRole.EDITOR, UserRole.ADMIN],
@@ -281,6 +336,34 @@ async def test_public_publisher_list_only_returns_active_publishers(
 
 
 @pytest.mark.asyncio
+async def test_managed_publisher_list_includes_inactive_and_requires_editor_or_admin(
+    client,
+    role_headers,
+):
+    editor = role_headers[UserRole.EDITOR]
+    member = role_headers[UserRole.MEMBER]
+
+    publisher = await create_publisher(client, editor)
+    assert publisher.status_code == 201
+    publisher_id = publisher.json()["id"]
+
+    deactivation = await client.patch(
+        f"/publishers/{publisher_id}",
+        headers=editor,
+        json={"is_active": False},
+    )
+    assert deactivation.status_code == 200
+
+    managed = await client.get("/publishers/manage", headers=editor)
+    denied = await client.get("/publishers/manage", headers=member)
+
+    assert managed.status_code == 200
+    assert managed.json()["total"] >= 1
+    assert publisher_id in {item["id"] for item in managed.json()["items"]}
+    assert denied.status_code == 403
+
+
+@pytest.mark.asyncio
 async def test_topic_crud(client, role_headers):
     editor = role_headers[UserRole.EDITOR]
 
@@ -305,6 +388,42 @@ async def test_topic_crud(client, role_headers):
 
     assert fetched_topic is not None
     assert fetched_topic.name == updated_name
+
+
+@pytest.mark.asyncio
+async def test_public_topic_list_search_matches_name_slug_and_description(
+    client,
+    role_headers,
+):
+    editor = role_headers[UserRole.EDITOR]
+    search_term = uuid.uuid4().hex
+    topic = await client.post(
+        "/topics",
+        headers=editor,
+        json={
+            "name": f"Name-{search_term}",
+            "slug": f"slug-{search_term}",
+            "description": f"UniqueDescription-{search_term}",
+        },
+    )
+    assert topic.status_code == 201
+
+    by_name = await client.get(
+        f"/topics?search=NAME-{search_term.upper()}",
+    )
+    by_slug = await client.get(
+        f"/topics?search=slug-{search_term}",
+    )
+    by_description = await client.get(
+        f"/topics?search=UniqueDescription-{search_term}",
+    )
+
+    assert by_name.status_code == 200
+    assert by_slug.status_code == 200
+    assert by_description.status_code == 200
+    assert topic.json()["id"] in {item["id"] for item in by_name.json()}
+    assert topic.json()["id"] in {item["id"] for item in by_slug.json()}
+    assert topic.json()["id"] in {item["id"] for item in by_description.json()}
 
 
 @pytest.mark.asyncio

@@ -43,11 +43,23 @@ def make_article_event():
 @pytest.mark.asyncio
 async def test_notification_consumer_dispatches_celery_task(monkeypatch):
     apply_async = Mock()
+    index_async = Mock()
+    record_job = AsyncMock()
 
     monkeypatch.setattr(
         notification_consumer.notify_article_followers,
         "apply_async",
         apply_async,
+    )
+    monkeypatch.setattr(
+        notification_consumer.index_article,
+        "apply_async",
+        index_async,
+    )
+    monkeypatch.setattr(
+        notification_consumer,
+        "record_article_index_job",
+        record_job,
     )
 
     event = make_article_event()
@@ -57,6 +69,14 @@ async def test_notification_consumer_dispatches_celery_task(monkeypatch):
     apply_async.assert_called_once_with(
         args=[event["payload"]["article_id"]],
         task_id=f"kafka-notification-{event['event_id']}",
+    )
+    index_async.assert_called_once_with(
+        args=[event["payload"]["article_id"]],
+        task_id=f"kafka-index-{event['event_id']}",
+    )
+    record_job.assert_awaited_once_with(
+        f"kafka-index-{event['event_id']}",
+        event["payload"]["article_id"],
     )
 
 

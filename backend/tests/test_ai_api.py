@@ -1,3 +1,4 @@
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 from uuid import uuid4
@@ -12,11 +13,14 @@ from app.api.dependencies import get_current_user
 from app.core.database import get_db
 from app.main import app
 from app.models.article import ArticleStatus
+from app.models.article_index_job import ArticleIndexJob
 
 
 async def make_client(monkeypatch, *, user, article=None):
     db = MagicMock()
     db.get = AsyncMock(return_value=article)
+    db.commit = AsyncMock()
+    db.add = MagicMock()
 
     async def override_db():
         yield db
@@ -81,6 +85,7 @@ async def test_index_article_queues_celery_task(
         user=editor,
         article=published_article,
     )
+    db.get = AsyncMock(side_effect=[published_article, None])
 
     task = SimpleNamespace(id="task-123")
     queue_mock = MagicMock(return_value=task)
@@ -97,8 +102,79 @@ async def test_index_article_queues_celery_task(
         await client.aclose()
 
     assert response.status_code == 202
-    assert response.json()["task_id"] == "task-123"
-    queue_mock.assert_called_once_with(args=[str(published_article.id)])
+    task_id = response.json()["task_id"]
+    assert response.json()["status"] == "queued"
+    assert task_id
+    queue_mock.assert_called_once_with(
+        args=[str(published_article.id)],
+        task_id=task_id,
+    )
+    db.add.assert_called_once()
+    assert isinstance(db.add.call_args.args[0], ArticleIndexJob)
+    assert db.add.call_args.args[0].task_id == task_id
+    db.commit.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_index_status_returns_persisted_task_state(
+    monkeypatch,
+    editor,
+):
+    task_id = uuid4()
+    now = datetime.now(UTC)
+    job = SimpleNamespace(
+        article_id=uuid4(),
+        task_id=str(task_id),
+        status="succeeded",
+        message="Article indexing completed.",
+        created_at=now,
+        updated_at=now,
+        completed_at=now,
+    )
+    client, db = await make_client(monkeypatch, user=editor)
+    db.get = AsyncMock(return_value=job)
+
+    try:
+        response = await client.get(f"/ai/tasks/{task_id}")
+    finally:
+        await client.aclose()
+
+    assert response.status_code == 200
+    assert response.json()["task_id"] == str(task_id)
+    assert response.json()["status"] == "succeeded"
+    db.get.assert_awaited_once_with(ArticleIndexJob, str(task_id))
+
+
+@pytest.mark.asyncio
+async def test_index_status_hides_unknown_task(
+    monkeypatch,
+    editor,
+):
+    task_id = uuid4()
+    client, db = await make_client(monkeypatch, user=editor)
+    db.get = AsyncMock(return_value=None)
+
+    try:
+        response = await client.get(f"/ai/tasks/{task_id}")
+    finally:
+        await client.aclose()
+
+    assert response.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_member_cannot_read_index_status(
+    monkeypatch,
+    member,
+):
+    client, _ = await make_client(monkeypatch, user=member)
+
+    try:
+        response = await client.get(f"/ai/tasks/{uuid4()}")
+    finally:
+        await client.aclose()
+
+    assert response.status_code == 403
 
 
 @pytest.mark.asyncio

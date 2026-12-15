@@ -47,7 +47,7 @@ class RAGService:
 
         chunks = await self.vector_store.search(
             session,
-            question,
+            query=question,
         )
 
         if not chunks:

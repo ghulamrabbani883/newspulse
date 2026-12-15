@@ -1,17 +1,34 @@
 import { useEffect, useState, type FormEvent } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { useToast } from '../context/ToastContext'
 import type { Article } from '../types/article'
-import { articleApi } from '../lib/api'
+import type { ArticlePublisher } from '../types/article'
+import type { Topic } from '../types/topic'
+import { articleApi, publisherApi, topicApi } from '../lib/api'
 import { StoryCard } from '../components/dashboard/StoryCard'
-import { Button, Icon } from '../components/ui'
+import { Button, Icon, Input } from '../components/ui'
 
 const PAGE_SIZE = 12
+const OPTION_PAGE_SIZE = 100
 
 export function DiscoverPage() {
   const showToast = useToast()
+  const [searchParams, setSearchParams] = useSearchParams()
+  const search = searchParams.get('search')?.trim() ?? ''
+  const topicId = searchParams.get('topic_id') ?? ''
+  const publisherId = searchParams.get('publisher_id') ?? ''
+  const language = searchParams.get('language') ?? ''
   const [articles, setArticles] = useState<Article[]>([])
-  const [searchInput, setSearchInput] = useState('')
-  const [search, setSearch] = useState('')
+  const [topics, setTopics] = useState<Topic[]>([])
+  const [publishers, setPublishers] = useState<ArticlePublisher[]>([])
+  const [topicsOffset, setTopicsOffset] = useState(0)
+  const [publishersOffset, setPublishersOffset] = useState(0)
+  const [hasMoreTopics, setHasMoreTopics] = useState(false)
+  const [hasMorePublishers, setHasMorePublishers] = useState(false)
+  const [loadingMoreTopics, setLoadingMoreTopics] = useState(false)
+  const [loadingMorePublishers, setLoadingMorePublishers] = useState(false)
+  const [searchInput, setSearchInput] = useState(search)
+  const [languageInput, setLanguageInput] = useState(language)
   const [page, setPage] = useState(0)
   const [total, setTotal] = useState(0)
   const [isLoading, setIsLoading] = useState(true)
@@ -21,11 +38,48 @@ export function DiscoverPage() {
   useEffect(() => {
     let isCurrentRequest = true
 
+    Promise.all([
+      topicApi.list({ limit: OPTION_PAGE_SIZE }),
+      publisherApi.list({ limit: OPTION_PAGE_SIZE }),
+    ])
+      .then(([topicResponse, publisherResponse]) => {
+        if (isCurrentRequest) {
+          setTopics(topicResponse)
+          setPublishers(publisherResponse)
+          setTopicsOffset(topicResponse.length)
+          setPublishersOffset(publisherResponse.length)
+          setHasMoreTopics(topicResponse.length === OPTION_PAGE_SIZE)
+          setHasMorePublishers(
+            publisherResponse.length === OPTION_PAGE_SIZE,
+          )
+        }
+      })
+      .catch((cause: unknown) => {
+        if (isCurrentRequest) {
+          showToast(
+            cause instanceof Error
+              ? `Unable to load discovery filters: ${cause.message}`
+              : 'Unable to load discovery filters.',
+          )
+        }
+      })
+
+    return () => {
+      isCurrentRequest = false
+    }
+  }, [showToast])
+
+  useEffect(() => {
+    let isCurrentRequest = true
+
     articleApi
       .list({
         limit: PAGE_SIZE,
         offset: page * PAGE_SIZE,
         search,
+        topic_id: topicId,
+        publisher_id: publisherId,
+        language,
       })
       .then((response) => {
         if (isCurrentRequest) {
@@ -51,7 +105,24 @@ export function DiscoverPage() {
     return () => {
       isCurrentRequest = false
     }
-  }, [page, reloadKey, search, showToast])
+  }, [language, page, publisherId, reloadKey, search, showToast, topicId])
+
+  const updateFilters = (updates: Record<string, string>) => {
+    const nextParams = new URLSearchParams(searchParams)
+
+    for (const [key, value] of Object.entries(updates)) {
+      if (value) {
+        nextParams.set(key, value)
+      } else {
+        nextParams.delete(key)
+      }
+    }
+
+    setIsLoading(true)
+    setError(null)
+    setPage(0)
+    setSearchParams(nextParams)
+  }
 
   const submitSearch = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -61,20 +132,14 @@ export function DiscoverPage() {
       return
     }
 
-    setIsLoading(true)
-    setError(null)
-    setPage(0)
-    setSearch(nextSearch)
+    updateFilters({ search: nextSearch })
   }
 
   const clearSearch = () => {
     setSearchInput('')
 
     if (search || page > 0) {
-      setIsLoading(true)
-      setError(null)
-      setPage(0)
-      setSearch('')
+      updateFilters({ search: '' })
     }
   }
 
@@ -83,6 +148,64 @@ export function DiscoverPage() {
     setError(null)
     setPage(nextPage)
   }
+
+  const submitLanguageFilter = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    updateFilters({ language: languageInput.trim() })
+  }
+
+  const loadMoreTopics = async () => {
+    setLoadingMoreTopics(true)
+    try {
+      const nextTopics = await topicApi.list({
+        limit: OPTION_PAGE_SIZE,
+        offset: topicsOffset,
+      })
+      setTopics((current) => [...current, ...nextTopics])
+      setTopicsOffset((offset) => offset + nextTopics.length)
+      setHasMoreTopics(nextTopics.length === OPTION_PAGE_SIZE)
+    } catch (cause: unknown) {
+      showToast(
+        cause instanceof Error
+          ? cause.message
+          : 'Unable to load more topics.',
+      )
+    } finally {
+      setLoadingMoreTopics(false)
+    }
+  }
+
+  const loadMorePublishers = async () => {
+    setLoadingMorePublishers(true)
+    try {
+      const nextPublishers = await publisherApi.list({
+        limit: OPTION_PAGE_SIZE,
+        offset: publishersOffset,
+      })
+      setPublishers((current) => [...current, ...nextPublishers])
+      setPublishersOffset((offset) => offset + nextPublishers.length)
+      setHasMorePublishers(nextPublishers.length === OPTION_PAGE_SIZE)
+    } catch (cause: unknown) {
+      showToast(
+        cause instanceof Error
+          ? cause.message
+          : 'Unable to load more publishers.',
+      )
+    } finally {
+      setLoadingMorePublishers(false)
+    }
+  }
+
+  const clearFilters = () => {
+    setSearchInput('')
+    setLanguageInput('')
+    setIsLoading(true)
+    setError(null)
+    setPage(0)
+    setSearchParams(new URLSearchParams())
+  }
+
+  const hasFilters = Boolean(search || topicId || publisherId || language)
 
   const retry = () => {
     setIsLoading(true)
@@ -142,6 +265,110 @@ export function DiscoverPage() {
           )}
         </div>
       </form>
+
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="flex flex-col gap-1.5 text-sm font-semibold text-gray-700 dark:text-gray-200">
+          <label htmlFor="discover-topic">Topic</label>
+          <select
+            id="discover-topic"
+            value={topicId}
+            disabled={isLoading}
+            onChange={(event) =>
+              updateFilters({ topic_id: event.currentTarget.value })
+            }
+            className="min-h-11 rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-900 outline-none focus:border-emerald-500 dark:border-gray-700 dark:bg-gray-900 dark:text-white"
+          >
+            <option value="">All topics</option>
+            {topicId && !topics.some((topic) => topic.id === topicId) && (
+              <option value={topicId}>Selected topic</option>
+            )}
+            {topics.map((topic) => (
+              <option key={topic.id} value={topic.id}>
+                {topic.name}
+              </option>
+            ))}
+          </select>
+          {hasMoreTopics && (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              loading={loadingMoreTopics}
+              disabled={loadingMoreTopics}
+              onClick={() => void loadMoreTopics()}
+            >
+              Load more topics
+            </Button>
+          )}
+        </div>
+        <div className="flex flex-col gap-1.5 text-sm font-semibold text-gray-700 dark:text-gray-200">
+          <label htmlFor="discover-publisher">Publisher</label>
+          <select
+            id="discover-publisher"
+            value={publisherId}
+            disabled={isLoading}
+            onChange={(event) =>
+              updateFilters({ publisher_id: event.currentTarget.value })
+            }
+            className="min-h-11 rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-900 outline-none focus:border-emerald-500 dark:border-gray-700 dark:bg-gray-900 dark:text-white"
+          >
+            <option value="">All publishers</option>
+            {publisherId &&
+              !publishers.some((publisher) => publisher.id === publisherId) && (
+                <option value={publisherId}>Selected publisher</option>
+              )}
+            {publishers.map((publisher) => (
+              <option key={publisher.id} value={publisher.id}>
+                {publisher.name}
+              </option>
+            ))}
+          </select>
+          {hasMorePublishers && (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              loading={loadingMorePublishers}
+              disabled={loadingMorePublishers}
+              onClick={() => void loadMorePublishers()}
+            >
+              Load more publishers
+            </Button>
+          )}
+        </div>
+        <form onSubmit={submitLanguageFilter} className="contents">
+          <Input
+            label="Language code"
+            name="discover-language"
+            value={languageInput}
+            onChange={(event) => setLanguageInput(event.target.value)}
+            placeholder="e.g. en"
+            maxLength={12}
+            disabled={isLoading}
+          />
+          <div className="flex items-end gap-2">
+            <Button
+              type="submit"
+              size="sm"
+              variant="secondary"
+              disabled={isLoading}
+            >
+              Apply language
+            </Button>
+            {hasFilters && (
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                onClick={clearFilters}
+                disabled={isLoading}
+              >
+                Clear filters
+              </Button>
+            )}
+          </div>
+        </form>
+      </div>
 
       {isLoading ? (
         <div

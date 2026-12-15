@@ -5,6 +5,7 @@ from fastapi import APIRouter, HTTPException, Query, Response, status
 
 from app.api.dependencies import DatabaseSession, EditorOrAdmin
 from app.api.news_dependencies import ArticleCache, FeedCache
+from app.models.article import ArticleStatus
 from app.schemas.article import (
     ArticleCreate,
     ArticleListResponse,
@@ -57,6 +58,24 @@ async def list_articles(
         publisher_id=publisher_id,
         topic_id=topic_id,
         language=language,
+        search=search,
+    )
+
+
+@router.get("/manage", response_model=ArticleListResponse)
+async def list_managed_articles(
+    db: DatabaseSession,
+    _: EditorOrAdmin,
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+    offset: Annotated[int, Query(ge=0)] = 0,
+    article_status: Annotated[ArticleStatus | None, Query(alias="status")] = None,
+    search: Annotated[str | None, Query(max_length=200)] = None,
+):
+    return await article_service.get_managed_articles(
+        db,
+        limit=limit,
+        offset=offset,
+        status=article_status,
         search=search,
     )
 

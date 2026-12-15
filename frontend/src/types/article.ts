@@ -14,6 +14,25 @@ export interface ArticlePublisher {
   updated_at: string
 }
 
+export interface PublisherListResponse {
+  items: ArticlePublisher[]
+  total: number
+  limit: number
+  offset: number
+}
+
+export interface PublisherCreatePayload {
+  name: string
+  slug: string
+  description?: string | null
+  website_url?: string | null
+  logo_url?: string | null
+}
+
+export type PublisherUpdatePayload = Partial<PublisherCreatePayload> & {
+  is_active?: boolean
+}
+
 export interface Article {
   id: string
   publisher_id: string
@@ -48,3 +67,24 @@ export interface ArticleListParams {
   language?: string
   search?: string
 }
+
+export interface ArticleManagementParams {
+  limit: number
+  offset: number
+  status?: ArticleStatus
+  search?: string
+}
+
+export interface ArticleCreatePayload {
+  publisher_id: string
+  title: string
+  slug: string
+  summary?: string | null
+  content: string
+  source_url?: string | null
+  image_url?: string | null
+  language?: string
+  topic_ids?: string[]
+}
+
+export type ArticleUpdatePayload = Partial<ArticleCreatePayload>

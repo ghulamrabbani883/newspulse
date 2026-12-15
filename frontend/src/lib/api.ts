@@ -14,12 +14,20 @@ import type {
 } from '../types/account'
 import type {
   Article,
+  ArticleCreatePayload,
   ArticleListParams,
   ArticleListResponse,
+  ArticleManagementParams,
+  ArticlePublisher,
+  ArticleUpdatePayload,
+  PublisherCreatePayload,
+  PublisherListResponse,
+  PublisherUpdatePayload,
 } from '../types/article'
 import type { AdminUser, AdminUserListResponse } from '../types/admin'
 import type {
   ArticleIndexResponse,
+  ArticleIndexStatusResponse,
   ArticleIntelligence,
   ResearchAnswer,
   SemanticSearchResponse,
@@ -31,9 +39,15 @@ import type {
   UnreadCountResponse,
   UserNotification,
 } from '../types/notification'
-import type { Topic } from '../types/topic'
+import type {
+  Topic,
+  TopicCreatePayload,
+  TopicListParams,
+  TopicUpdatePayload,
+} from '../types/topic'
 
 const API_BASE_URL = '/api'
+const CATALOG_PAGE_SIZE = 100
 
 let accessToken: string | null = null
 let refreshPromise: Promise<string | null> | null = null
@@ -349,6 +363,97 @@ export const articleApi = {
       { auth: false, retryOnUnauthorized: false },
     )
   },
+
+  manage(params: ArticleManagementParams) {
+    const query = new URLSearchParams({
+      limit: String(params.limit),
+      offset: String(params.offset),
+    })
+
+    if (params.status) {
+      query.set('status', params.status)
+    }
+
+    if (params.search) {
+      query.set('search', params.search)
+    }
+
+    return apiFetch<ArticleListResponse>(`/articles/manage?${query.toString()}`)
+  },
+
+  create(payload: ArticleCreatePayload) {
+    return apiFetch<Article>('/articles', {
+      method: 'POST',
+      body: payload,
+    })
+  },
+
+  update(articleId: string, payload: ArticleUpdatePayload) {
+    return apiFetch<Article>(
+      `/articles/${encodeURIComponent(articleId)}`,
+      { method: 'PATCH', body: payload },
+    )
+  },
+
+  publish(articleId: string) {
+    return apiFetch<Article>(
+      `/articles/${encodeURIComponent(articleId)}/publish`,
+      { method: 'POST' },
+    )
+  },
+
+  archive(articleId: string) {
+    return apiFetch<Article>(
+      `/articles/${encodeURIComponent(articleId)}/archive`,
+      { method: 'POST' },
+    )
+  },
+
+  remove(articleId: string) {
+    return apiFetch<void>(
+      `/articles/${encodeURIComponent(articleId)}`,
+      { method: 'DELETE' },
+    )
+  },
+}
+
+export const publisherApi = {
+  list(params: { limit?: number; offset?: number } = {}) {
+    const query = new URLSearchParams({
+      limit: String(params.limit ?? CATALOG_PAGE_SIZE),
+      offset: String(params.offset ?? 0),
+    })
+
+    return apiFetch<ArticlePublisher[]>(`/publishers?${query.toString()}`, {
+      auth: false,
+      retryOnUnauthorized: false,
+    })
+  },
+
+  manage(params: { limit: number; offset: number }) {
+    const query = new URLSearchParams({
+      limit: String(params.limit),
+      offset: String(params.offset),
+    })
+
+    return apiFetch<PublisherListResponse>(
+      `/publishers/manage?${query.toString()}`,
+    )
+  },
+
+  create(payload: PublisherCreatePayload) {
+    return apiFetch<ArticlePublisher>('/publishers', {
+      method: 'POST',
+      body: payload,
+    })
+  },
+
+  update(publisherId: string, payload: PublisherUpdatePayload) {
+    return apiFetch<ArticlePublisher>(
+      `/publishers/${encodeURIComponent(publisherId)}`,
+      { method: 'PATCH', body: payload },
+    )
+  },
 }
 
 export const feedApi = {
@@ -370,6 +475,59 @@ export const feedApi = {
 export const topicPreferencesApi = {
   list() {
     return apiFetch<Topic[]>('/account/topics')
+  },
+
+  follow(topicId: string) {
+    return apiFetch<void>(
+      `/account/topics/${encodeURIComponent(topicId)}`,
+      { method: 'PUT' },
+    )
+  },
+
+  unfollow(topicId: string) {
+    return apiFetch<void>(
+      `/account/topics/${encodeURIComponent(topicId)}`,
+      { method: 'DELETE' },
+    )
+  },
+}
+
+export const topicApi = {
+  list(params: TopicListParams = {}) {
+    const query = new URLSearchParams()
+
+    if (params.limit !== undefined) {
+      query.set('limit', String(params.limit))
+    }
+
+    if (params.offset !== undefined) {
+      query.set('offset', String(params.offset))
+    }
+
+    if (params.search) {
+      query.set('search', params.search)
+    }
+
+    const queryString = query.toString()
+
+    return apiFetch<Topic[]>(`/topics${queryString ? `?${queryString}` : ''}`, {
+      auth: false,
+      retryOnUnauthorized: false,
+    })
+  },
+
+  create(payload: TopicCreatePayload) {
+    return apiFetch<Topic>('/topics', {
+      method: 'POST',
+      body: payload,
+    })
+  },
+
+  update(topicId: string, payload: TopicUpdatePayload) {
+    return apiFetch<Topic>(`/topics/${encodeURIComponent(topicId)}`, {
+      method: 'PATCH',
+      body: payload,
+    })
   },
 }
 
@@ -474,6 +632,12 @@ export const aiApi = {
     return apiFetch<ArticleIndexResponse>(
       `/ai/articles/${encodeURIComponent(articleId)}/index`,
       { method: 'POST' },
+    )
+  },
+
+  indexStatus(taskId: string) {
+    return apiFetch<ArticleIndexStatusResponse>(
+      `/ai/tasks/${encodeURIComponent(taskId)}`,
     )
   },
 }

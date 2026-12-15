@@ -1,29 +1,37 @@
 
 import {
   adminNavigation,
+  editorialNavigation,
   primaryNavigation,
   workspaceNavigation,
 } from '../../data/dashboard'
+import type { NavigationItem } from '../../types/navigation'
 import { Avatar, Icon } from '../ui'
 
 interface SidebarProps {
   activePage: string
+  canManageContent: boolean
+  displayName: string
   isAdmin: boolean
   isOpen: boolean
+  unreadNotificationCount: number
   onNavigate: (page: string) => void
   onClose: () => void
+  roleLabel: string
 }
 
 export function Sidebar({
   activePage,
+  canManageContent,
+  displayName,
   isAdmin,
   isOpen,
+  unreadNotificationCount,
   onNavigate,
   onClose,
+  roleLabel,
 }: SidebarProps) {
-  const renderNavigation = (
-    items: readonly { label: string; icon: string }[],
-  ) =>
+  const renderNavigation = (items: readonly NavigationItem[]) =>
     items.map((item) => {
       const active = activePage === item.label
 
@@ -38,8 +46,16 @@ export function Sidebar({
               : 'text-gray-600 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-gray-800'
           }`}
         >
-          <Icon name={item.icon as Parameters<typeof Icon>[0]['name']} size={19} />
-          <span>{item.label}</span>
+          <Icon name={item.icon} size={19} />
+          <span className="flex-1 text-left">{item.label}</span>
+          {item.label === 'Notifications' && unreadNotificationCount > 0 && (
+            <span
+              aria-label={`${unreadNotificationCount} unread notifications`}
+              className="min-w-5 rounded-full bg-emerald-600 px-1.5 py-0.5 text-center text-[10px] font-bold text-white"
+            >
+              {unreadNotificationCount > 99 ? '99+' : unreadNotificationCount}
+            </span>
+          )}
         </button>
       )
     })
@@ -56,7 +72,7 @@ export function Sidebar({
       )}
 
       <aside
-        className={`fixed inset-y-0 left-0 z-50 flex w-64 flex-col border-r border-gray-200 bg-white transition-transform duration-200 dark:border-gray-800 dark:bg-gray-950 lg:static lg:translate-x-0 ${
+        className={`fixed inset-y-0 left-0 z-50 flex w-64 flex-col border-r border-gray-200 bg-white transition-transform duration-200 dark:border-gray-800 dark:bg-gray-950 lg:sticky lg:inset-y-auto lg:top-0 lg:bottom-auto lg:h-screen lg:self-start lg:translate-x-0 ${
           isOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
@@ -99,6 +115,15 @@ export function Sidebar({
             </p>
             {renderNavigation(workspaceNavigation)}
           </div>
+
+          {canManageContent && (
+            <div className="space-y-2">
+              <p className="px-3 text-[10px] font-bold tracking-widest text-gray-400">
+                EDITORIAL
+              </p>
+              {renderNavigation(editorialNavigation)}
+            </div>
+          )}
 
           {isAdmin && (
             <div className="space-y-2">
@@ -147,13 +172,13 @@ export function Sidebar({
             onClick={() => onNavigate('Settings')}
             className="flex w-full items-center gap-3 rounded-xl p-2 text-left hover:bg-gray-50 dark:hover:bg-gray-900"
           >
-            <Avatar name="Ghulam Rabbani" size="md" />
+            <Avatar name={displayName} size="md" />
             <span className="min-w-0 flex-1">
               <span className="block truncate text-sm font-semibold text-gray-900 dark:text-white">
-                Ghulam Rabbani
+                {displayName}
               </span>
               <span className="block text-xs text-gray-500 dark:text-gray-400">
-                Personal workspace
+                {roleLabel}
               </span>
             </span>
             <Icon name="chevron" size={16} />

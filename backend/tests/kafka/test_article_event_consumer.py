@@ -1,4 +1,4 @@
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock
 from uuid import uuid4
 
 import pytest
@@ -11,6 +11,8 @@ def celery_tasks(monkeypatch):
     notify = MagicMock()
     index = MagicMock()
     cleanup = MagicMock()
+    record_job = AsyncMock()
+    mark_failed = AsyncMock()
 
     monkeypatch.setattr(
         notification_consumer,
@@ -27,11 +29,23 @@ def celery_tasks(monkeypatch):
         "remove_article_vectors",
         cleanup,
     )
+    monkeypatch.setattr(
+        notification_consumer,
+        "record_article_index_job",
+        record_job,
+    )
+    monkeypatch.setattr(
+        notification_consumer,
+        "mark_article_index_job_failed",
+        mark_failed,
+    )
 
     return {
         "notify": notify,
         "index": index,
         "cleanup": cleanup,
+        "record_job": record_job,
+        "mark_failed": mark_failed,
     }
 
 
@@ -66,6 +80,10 @@ async def test_published_event_queues_notification_and_indexing(
         args=[article_id],
         task_id=f"kafka-index-{event_id}",
     )
+    celery_tasks["record_job"].assert_awaited_once_with(
+        f"kafka-index-{event_id}",
+        article_id,
+    )
 
     celery_tasks["cleanup"].apply_async.assert_not_called()
 
@@ -85,6 +103,10 @@ async def test_updated_event_queues_reindexing(
     celery_tasks["index"].apply_async.assert_called_once_with(
         args=[article_id],
         task_id=f"kafka-index-{event_id}",
+    )
+    celery_tasks["record_job"].assert_awaited_once_with(
+        f"kafka-index-{event_id}",
+        article_id,
     )
 
     celery_tasks["notify"].apply_async.assert_not_called()

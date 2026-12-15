@@ -21,11 +21,13 @@ async def list_topics(
     db: DatabaseSession,
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
+    search: Annotated[str | None, Query(min_length=1, max_length=100)] = None,
 ):
     topics, _ = await topic_repository.list_topics(
         db,
         limit=limit,
         offset=offset,
+        search=search,
     )
     return topics
 

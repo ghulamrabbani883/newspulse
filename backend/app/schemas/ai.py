@@ -1,6 +1,8 @@
+from datetime import datetime
+from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.ai.rag_schemas import RAGResponse
 from app.ai.schemas import ArticleIntelligence
@@ -9,8 +11,20 @@ from app.ai.schemas import ArticleIntelligence
 class AIIndexResponse(BaseModel):
     article_id: UUID
     task_id: str
-    status: str = "queued"
+    status: Literal["queued", "running", "succeeded", "failed"] = "queued"
     message: str = "Article indexing has been queued."
+
+
+class AIIndexStatusResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    article_id: UUID
+    task_id: str
+    status: Literal["queued", "running", "succeeded", "failed"]
+    message: str
+    created_at: datetime
+    updated_at: datetime
+    completed_at: datetime | None
 
 
 class SemanticSearchRequest(BaseModel):

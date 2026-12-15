@@ -45,9 +45,21 @@ export interface ArticleIntelligence {
   confidence: number
 }
 
+export type ArticleIndexStatus =
+  | 'queued'
+  | 'running'
+  | 'succeeded'
+  | 'failed'
+
 export interface ArticleIndexResponse {
   article_id: string
   task_id: string
-  status: string
+  status: ArticleIndexStatus
   message: string
+}
+
+export interface ArticleIndexStatusResponse extends ArticleIndexResponse {
+  created_at: string
+  updated_at: string
+  completed_at: string | null
 }

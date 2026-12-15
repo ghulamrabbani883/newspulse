@@ -21,11 +21,23 @@ function formatPublishedDate(article: Article) {
 
 export function StoryCard({ article }: StoryCardProps) {
   const category = article.topics[0]?.name ?? article.language.toUpperCase()
+  const topic = article.topics[0]
 
   return (
     <Card padding="md" hoverable className="flex min-h-56 flex-col gap-4">
       <div className="flex items-center justify-between gap-3">
-        <Badge>{category}</Badge>
+        {topic ? (
+          <Link
+            to={`/discover?topic_id=${encodeURIComponent(topic.id)}`}
+            aria-label={`Discover more about ${topic.name}`}
+          >
+            <Badge className="transition-colors hover:bg-emerald-100 hover:text-emerald-800 dark:hover:bg-emerald-950 dark:hover:text-emerald-300">
+              {category}
+            </Badge>
+          </Link>
+        ) : (
+          <Badge>{category}</Badge>
+        )}
 
         <span className="flex items-center gap-1 text-xs text-gray-500 dark:text-gray-400">
           <Icon name="clock" size={13} />

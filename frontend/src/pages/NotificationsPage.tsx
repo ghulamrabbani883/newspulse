@@ -6,6 +6,10 @@ import { Button, Card } from '../components/ui'
 
 const PAGE_SIZE = 20
 
+interface NotificationsPageProps {
+  onUnreadCountChange: (count: number) => void
+}
+
 function formatNotificationDate(value: string) {
   const date = new Date(value)
 
@@ -19,7 +23,9 @@ function formatNotificationDate(value: string) {
   }).format(date)
 }
 
-export function NotificationsPage() {
+export function NotificationsPage({
+  onUnreadCountChange,
+}: NotificationsPageProps) {
   const showToast = useToast()
   const [notifications, setNotifications] = useState<UserNotification[]>([])
   const [unreadCount, setUnreadCount] = useState(0)
@@ -48,6 +54,7 @@ export function NotificationsPage() {
           setNotifications(response.items)
           setTotal(response.total)
           setUnreadCount(unread.unread_count)
+          onUnreadCountChange(unread.unread_count)
           setError(null)
         }
       })
@@ -70,7 +77,7 @@ export function NotificationsPage() {
     return () => {
       isCurrentRequest = false
     }
-  }, [page, reloadKey, showToast])
+  }, [onUnreadCountChange, page, reloadKey, showToast])
 
   const retry = () => {
     setIsLoading(true)
@@ -91,6 +98,7 @@ export function NotificationsPage() {
         current.map((item) => (item.id === updated.id ? updated : item)),
       )
       setUnreadCount((current) => Math.max(0, current - 1))
+      onUnreadCountChange(Math.max(0, unreadCount - 1))
     } catch (cause: unknown) {
       showToast(
         cause instanceof Error
@@ -118,6 +126,7 @@ export function NotificationsPage() {
         })),
       )
       setUnreadCount(0)
+      onUnreadCountChange(0)
     } catch (cause: unknown) {
       showToast(
         cause instanceof Error

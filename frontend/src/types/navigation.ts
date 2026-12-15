@@ -6,6 +6,8 @@ export type IconName =
   | 'sparkles'
   | 'bell'
   | 'settings'
+  | 'newspaper'
+  | 'users'
   | 'help'
   | 'search'
   | 'sun'

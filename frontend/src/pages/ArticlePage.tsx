@@ -44,6 +44,10 @@ function ArticleContent({ slug }: ArticleContentProps) {
   const [indexingResult, setIndexingResult] =
     useState<ArticleIndexResponse | null>(null)
   const [isIndexing, setIsIndexing] = useState(false)
+  const [indexingStatusError, setIndexingStatusError] = useState<string | null>(
+    null,
+  )
+  const [indexingStatusRetryKey, setIndexingStatusRetryKey] = useState(0)
 
   useEffect(() => {
     let isCurrentRequest = true
@@ -137,6 +141,53 @@ function ArticleContent({ slug }: ArticleContentProps) {
     }
   }, [article, bookmarkRetryKey, showToast])
 
+  const indexingTaskId = indexingResult?.task_id
+  const indexingStatus = indexingResult?.status
+
+  useEffect(() => {
+    if (
+      !indexingTaskId ||
+      (indexingStatus !== 'queued' && indexingStatus !== 'running')
+    ) {
+      return
+    }
+
+    let isCurrentRequest = true
+    let timeout: number | undefined
+
+    const checkStatus = async () => {
+      try {
+        const status = await aiApi.indexStatus(indexingTaskId)
+        if (!isCurrentRequest) {
+          return
+        }
+
+        setIndexingResult(status)
+        setIndexingStatusError(null)
+        if (status.status === 'queued' || status.status === 'running') {
+          timeout = window.setTimeout(() => void checkStatus(), 2500)
+        }
+      } catch (cause: unknown) {
+        if (isCurrentRequest) {
+          setIndexingStatusError(
+            cause instanceof Error
+              ? cause.message
+              : 'Unable to check article indexing status.',
+          )
+        }
+      }
+    }
+
+    void checkStatus()
+
+    return () => {
+      isCurrentRequest = false
+      if (timeout !== undefined) {
+        window.clearTimeout(timeout)
+      }
+    }
+  }, [indexingStatus, indexingStatusRetryKey, indexingTaskId])
+
   const retry = () => {
     setIsLoading(true)
     setError(null)
@@ -175,6 +226,7 @@ function ArticleContent({ slug }: ArticleContentProps) {
     }
 
     setIsIndexing(true)
+    setIndexingStatusError(null)
 
     try {
       setIndexingResult(await aiApi.indexArticle(article.id))
@@ -189,8 +241,15 @@ function ArticleContent({ slug }: ArticleContentProps) {
     }
   }
 
+  const retryIndexingStatus = () => {
+    setIndexingStatusError(null)
+    setIndexingStatusRetryKey((key) => key + 1)
+  }
+
   const canManageIndex =
     user?.role === 'editor' || user?.role === 'admin'
+  const indexingInProgress =
+    indexingStatus === 'queued' || indexingStatus === 'running'
 
   const toggleBookmark = async () => {
     if (!article || isBookmarked === null || isBookmarking) {
@@ -258,7 +317,15 @@ function ArticleContent({ slug }: ArticleContentProps) {
           <header className="space-y-5 border-b border-gray-200 pb-7 dark:border-gray-800">
             <div className="flex flex-wrap gap-2">
               {article.topics.map((topic) => (
-                <Badge key={topic.id}>{topic.name}</Badge>
+                <Link
+                  key={topic.id}
+                  to={`/discover?topic_id=${encodeURIComponent(topic.id)}`}
+                  aria-label={`Discover more about ${topic.name}`}
+                >
+                  <Badge className="transition-colors hover:bg-emerald-100 hover:text-emerald-800 dark:hover:bg-emerald-950 dark:hover:text-emerald-300">
+                    {topic.name}
+                  </Badge>
+                </Link>
               ))}
             </div>
 
@@ -298,7 +365,19 @@ function ArticleContent({ slug }: ArticleContentProps) {
                   type="button"
                   size="sm"
                   variant="secondary"
-                  leftIcon={<Icon name="bookmark" size={16} />}
+                  aria-pressed={isBookmarked ?? false}
+                  leftIcon={
+                    <Icon
+                      name="bookmark"
+                      size={16}
+                      filled={isBookmarked === true}
+                      className={
+                        isBookmarked
+                          ? 'text-amber-500 dark:text-amber-400'
+                          : undefined
+                      }
+                    />
+                  }
                   loading={isBookmarkStatusLoading || isBookmarking}
                   disabled={isBookmarkStatusLoading || isBookmarked === null}
                   onClick={toggleBookmark}
@@ -326,11 +405,15 @@ function ArticleContent({ slug }: ArticleContentProps) {
                     type="button"
                     size="sm"
                     variant="secondary"
-                    loading={isIndexing}
-                    disabled={isIndexing}
+                    loading={isIndexing || indexingInProgress}
+                    disabled={isIndexing || indexingInProgress}
                     onClick={() => void queueIndexing()}
                   >
-                    Index for AI research
+                    {indexingResult?.status === 'failed'
+                      ? 'Retry indexing'
+                      : indexingInProgress
+                        ? 'Indexing in progress'
+                        : 'Index for AI research'}
                   </Button>
                 )}
                 <Link
@@ -343,12 +426,34 @@ function ArticleContent({ slug }: ArticleContentProps) {
               </div>
 
               {indexingResult && (
-                <p
-                  role="status"
-                  className="text-sm text-emerald-700 dark:text-emerald-300"
-                >
-                  {indexingResult.message} Task ID: {indexingResult.task_id}
-                </p>
+                <div className="space-y-2">
+                  <p
+                    role="status"
+                    aria-live="polite"
+                    className={`text-sm ${
+                      indexingResult.status === 'failed'
+                        ? 'text-red-700 dark:text-red-300'
+                        : 'text-emerald-700 dark:text-emerald-300'
+                    }`}
+                  >
+                    {indexingResult.message} Task ID: {indexingResult.task_id}
+                  </p>
+                  {indexingStatusError && (
+                    <div className="flex flex-wrap items-center gap-3">
+                      <p role="alert" className="text-sm text-red-700 dark:text-red-300">
+                        {indexingStatusError}
+                      </p>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="secondary"
+                        onClick={retryIndexingStatus}
+                      >
+                        Check status again
+                      </Button>
+                    </div>
+                  )}
+                </div>
               )}
 
               {intelligence && (

@@ -84,16 +84,22 @@ async def test_answer_question_rejects_empty_question(rag_setup):
 async def test_answer_question_returns_abstention_when_no_chunks(
     rag_setup,
 ):
+    session = MagicMock()
+    question = "What are the latest AI regulations?"
+
     result = await rag_setup.service.answer_question(
-        MagicMock(),
-        "What are the latest AI regulations?",
+        session,
+        question,
     )
 
     assert result.grounded is False
     assert result.sources == []
     assert "couldn't find relevant published articles" in result.answer
 
-    rag_setup.vector_store.search.assert_awaited_once()
+    rag_setup.vector_store.search.assert_awaited_once_with(
+        session,
+        query=question,
+    )
     rag_setup.chain.ainvoke.assert_not_awaited()
 
 

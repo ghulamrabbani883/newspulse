@@ -350,6 +350,31 @@ async def get_public_articles(
     return ArticleListResponse.model_validate(cached_data)
 
 
+async def get_managed_articles(
+    db: AsyncSession,
+    *,
+    limit: int = 20,
+    offset: int = 0,
+    status: ArticleStatus | None = None,
+    search: str | None = None,
+) -> ArticleListResponse:
+    articles, total = await article_repository.list_articles(
+        db,
+        limit=limit,
+        offset=offset,
+        published_only=False,
+        status=status,
+        search=search,
+    )
+
+    return ArticleListResponse(
+        items=[ArticleResponse.model_validate(article) for article in articles],
+        total=total,
+        limit=limit,
+        offset=offset,
+    )
+
+
 async def get_public_article_by_slug(
     db: AsyncSession,
     cache: RedisCache,

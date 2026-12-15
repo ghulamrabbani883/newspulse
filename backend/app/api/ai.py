@@ -1,5 +1,5 @@
 import logging
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, HTTPException, status
 
@@ -9,14 +9,21 @@ from app.ai.rag import RAGService
 from app.ai.vector_store import ArticleVectorStore
 from app.api.dependencies import CurrentUser, DatabaseSession, EditorOrAdmin
 from app.models.article import Article, ArticleStatus
+from app.models.article_index_job import ArticleIndexJob
 from app.schemas.ai import (
     AIIndexResponse,
+    AIIndexStatusResponse,
     ArticleIntelligenceResponse,
     RAGQuestionRequest,
     RAGQuestionResponse,
     SemanticSearchRequest,
     SemanticSearchResponse,
     SemanticSearchResult,
+)
+from app.services.article_index_jobs import (
+    STATUS_MESSAGES,
+    queue_article_index_job,
+    update_article_index_job,
 )
 from app.worker.tasks import index_article
 
@@ -64,14 +71,27 @@ async def queue_article_indexing(
             detail="Only published articles can be indexed.",
         )
 
+    task_id = str(uuid4())
+    await queue_article_index_job(
+        db,
+        task_id=task_id,
+        article_id=article_id,
+    )
+
     try:
-        task = index_article.apply_async(
+        index_article.apply_async(
             args=[str(article_id)],
+            task_id=task_id,
         )
     except Exception as exc:
         logger.exception(
             "Could not queue article indexing. article_id=%s",
             article_id,
+        )
+        await update_article_index_job(
+            db,
+            task_id=task_id,
+            status="failed",
         )
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -80,8 +100,29 @@ async def queue_article_indexing(
 
     return AIIndexResponse(
         article_id=article_id,
-        task_id=task.id,
+        task_id=task_id,
+        status="queued",
+        message=STATUS_MESSAGES["queued"],
     )
+
+
+@router.get(
+    "/tasks/{task_id}",
+    response_model=AIIndexStatusResponse,
+)
+async def get_article_indexing_status(
+    task_id: UUID,
+    db: DatabaseSession,
+    _: EditorOrAdmin,
+):
+    job = await db.get(ArticleIndexJob, str(task_id))
+    if job is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Article indexing task not found.",
+        )
+
+    return job
 
 
 @router.post(

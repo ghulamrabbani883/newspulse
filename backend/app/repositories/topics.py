@@ -1,6 +1,6 @@
 import uuid
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.topic import Topic
@@ -60,12 +60,31 @@ async def list_topics(
     *,
     limit: int = 50,
     offset: int = 0,
+    search: str | None = None,
 ) -> tuple[list[Topic], int]:
-    result = await db.execute(
-        select(Topic).order_by(Topic.name.asc()).limit(limit).offset(offset)
-    )
+    query = select(Topic)
+    count_query = select(func.count()).select_from(Topic)
 
-    count_result = await db.execute(select(func.count()).select_from(Topic))
+    normalized_search = search.strip() if search else ""
+    if normalized_search:
+        escaped_search = (
+            normalized_search.replace("\\", "\\\\")
+            .replace("%", "\\%")
+            .replace("_", "\\_")
+        )
+        search_pattern = f"%{escaped_search}%"
+        search_filter = or_(
+            Topic.name.ilike(search_pattern, escape="\\"),
+            Topic.slug.ilike(search_pattern, escape="\\"),
+            Topic.description.ilike(search_pattern, escape="\\"),
+        )
+        query = query.where(search_filter)
+        count_query = count_query.where(search_filter)
+
+    result = await db.execute(
+        query.order_by(Topic.name.asc()).limit(limit).offset(offset)
+    )
+    count_result = await db.execute(count_query)
 
     return list(result.scalars().all()), count_result.scalar_one()
 
