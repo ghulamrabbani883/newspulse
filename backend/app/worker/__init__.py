@@ -1,0 +1,1 @@
+"""NewsPulse background worker package."""
