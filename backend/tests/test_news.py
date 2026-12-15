@@ -4,6 +4,9 @@ from uuid import uuid4
 
 import pytest
 import pytest_asyncio
+from httpx import ASGITransport, AsyncClient
+from sqlalchemy import select
+
 from app.core.database import AsyncSessionLocal
 from app.core.feed_cursor import decode_feed_cursor
 from app.core.security import create_access_token
@@ -13,8 +16,6 @@ from app.models.topic import Topic
 from app.models.user import User, UserRole
 from app.repositories.articles import get_personalized_feed
 from app.services.feed import build_feed_cache_key
-from httpx import ASGITransport, AsyncClient
-from sqlalchemy import select
 
 BASE_URL = "http://test"
 

@@ -80,7 +80,7 @@ async def test_index_article_queues_celery_task(
     editor,
     published_article,
 ):
-    client, _ = await make_client(
+    client, db = await make_client(
         monkeypatch,
         user=editor,
         article=published_article,
